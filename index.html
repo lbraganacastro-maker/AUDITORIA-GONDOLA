@@ -40,8 +40,9 @@ summary::after{content:'+';margin-left:auto;font-size:22px}details[open] summary
 .nota{color:var(--gris);font-size:14px}
 .err{color:var(--mal);font-weight:600}
 .ancho{width:100%;margin-top:14px;min-height:54px}
-#cam{position:relative;background:#000;height:34vh;min-height:210px;overflow:hidden}
-#cam video{width:100%;height:100%;object-fit:cover;display:block}
+#cam{position:sticky;top:0;z-index:2;background:#000;height:34vh;min-height:210px;overflow:hidden}
+#cam video,#vista{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+#cam video{opacity:0}
 #marco{position:absolute;left:8%;right:8%;top:22%;bottom:22%;border:3px solid #fff;border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.32);pointer-events:none}
 #marco.lee{border-color:var(--nar)}#marco.bien{border-color:#3ddc84;border-width:6px}#marco.dup{border-color:#ffd23d;border-width:6px}
 #msgcam{position:absolute;left:0;right:0;bottom:6px;text-align:center;color:#fff;font-size:14px;text-shadow:0 1px 3px #000;pointer-events:none}
@@ -122,7 +123,7 @@ li .f{text-align:center;min-width:44px;font-size:12px;color:var(--gris)}li .f b{
 </main>
 
 <section id="audita" hidden>
-  <div id="cam"><video id="vid" playsinline muted autoplay></video><div id="marco"></div><button id="luz" hidden>Luz</button><div id="cajas"></div><div id="msgcam"></div><div id="barTop" hidden></div><div id="barPie" class="fila" hidden><button id="bBFin">Terminar video</button><button id="bBSig" class="pri">Siguiente nivel</button></div></div>
+  <div id="cam"><video id="vid" playsinline muted autoplay></video><canvas id="vista"></canvas><div id="marco"></div><button id="luz" hidden>Luz</button><div id="cajas"></div><div id="msgcam"></div><div id="barTop" hidden></div><div id="barPie" class="fila" hidden><button id="bBFin">Terminar video</button><button id="bBSig" class="pri">Siguiente nivel</button></div></div>
   <div id="ubic"><div class="pasos">
     <div class="paso"><button data-m="tramo,-1" aria-label="Tramo anterior">−</button><div>Tramo<b id="nT">1</b></div><button data-m="tramo,1" aria-label="Tramo siguiente">+</button></div>
     <div class="paso"><button data-m="nivel,-1" aria-label="Nivel anterior">−</button><div>Nivel<b id="nN">1</b></div><button data-m="nivel,1" aria-label="Nivel siguiente">+</button></div>
@@ -133,7 +134,7 @@ li .f{text-align:center;min-width:44px;font-size:12px;color:var(--gris)}li .f b{
     <div class="fila"><button id="bVoz" class="azul">Hablar</button><button id="bFoto">Foto del tramo</button></div>
     <div class="fila" style="margin-top:8px"><button id="bMed" style="flex:2"></button><button id="bBip">Probar bip</button></div>
     <p class="nota" id="oido" aria-live="polite">Toca Hablar y di “tramo 1 nivel 2”, “siguiente nivel”, “3 frentes” o “borrar último”.</p>
-    <div id="aviso" hidden><div id="avTxt"></div><div class="fila"><button id="avF">Sumar 1 frente</button><button id="avO">Agregar otra vez</button></div></div>
+    <div id="aviso" hidden><div id="avTxt"></div><div class="fila"><button id="avO">Quitar el que se agregó</button></div></div>
     <h2 id="hLista"></h2><ul id="lista"></ul>
     <form id="fMan" class="fila"><input id="man" inputmode="numeric" placeholder="Teclear código" aria-label="Teclear código" autocomplete="off"><button style="flex:0 0 auto">Agregar</button></form>
     <p class="err" id="errMan" role="alert"></p>
@@ -293,7 +294,7 @@ async function abreCam() {
     $('msgcam').textContent = 'Abriendo cámara…';
     flujo?.getTracks().forEach(t => t.stop());
     flujo = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-    for (const v of [$('vid'), $('vid2')]) { v.srcObject = flujo; v.play().catch(() => { }); }
+    $('vid').srcObject = flujo; $('vid').play().catch(() => { }); vid2(!$('capaFoto').hidden);
     const tr = flujo.getVideoTracks()[0], cap = tr.getCapabilities?.() || {};
     $('luz').hidden = !cap.torch; $('luz').textContent = 'Luz';
     if (cap.focusMode?.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => { });
@@ -307,8 +308,23 @@ async function abreCam() {
 function revisaCam() {
   if (!S || $('audita').hidden || document.hidden) return;
   const t = flujo?.getVideoTracks()[0];
-  if (!t || t.readyState === 'ended' || t.muted) abreCam(); else for (const v of [$('vid'), $('vid2')]) if (v.paused) v.play().catch(() => { });
+  if (!t || t.readyState === 'ended' || t.muted) abreCam(); else { if ($('vid').paused) $('vid').play().catch(() => { }); vid2(!$('capaFoto').hidden); }
 }
+/* El segundo video solo se conecta al tomar la foto: en iPhone dos a la vez deforman la imagen. */
+function vid2(on) {
+  const v = $('vid2'); if (!on) { v.srcObject = null; return; }
+  if (v.srcObject !== flujo) v.srcObject = flujo; if (v.paused) v.play().catch(() => { });
+}
+/* Dibuja la cámara llenando el recuadro, sin franjas. */
+function pintaCam() {
+  requestAnimationFrame(pintaCam);
+  const v = $('vid'), c = $('vista'); if (!S || !flujo || document.hidden || $('audita').hidden || !$('capaFoto').hidden || !v.videoWidth) return;
+  const d = Math.min(devicePixelRatio || 1, 2), W = Math.round(c.clientWidth * d), H = Math.round(c.clientHeight * d); if (!W || !H) return;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const k = Math.max(W / v.videoWidth, H / v.videoHeight), w = W / k, h = H / k;
+  c.getContext('2d').drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, W, H);
+}
+requestAnimationFrame(pintaCam);
 document.addEventListener('visibilitychange', () => { revisaCam(); if (!document.hidden) vigila(); });
 let wl; async function vigila() { try { wl = await navigator.wakeLock?.request('screen'); } catch { } }
 
@@ -355,71 +371,141 @@ function visto(b) {
   if (!/^\d+$/.test(c) || (b.format !== 'upc_e' && !valido(c))) return;
   if (cand.c !== c || t - cand.t > 700) { cand = { c, t }; return; } // dos lecturas iguales
   cand.t = t;
-  if (!armado && ultimo.c === c && t - ultimo.t < 1500) { ultimo.t = t; return; } // sigue frente a la cámara
+  if (!armado && ultimo.c === c && t - ultimo.t < 900) { ultimo.t = t; return; } // sigue siendo el mismo frente
   ultimo = { c, t }; armado = false;
   registra(c); msgCam();
 }
 
 /* ================= Modo video: varios códigos por cuadro, en el orden del anaquel ================= */
-let barriendo = false, pausa = false, vist = new Map(), pasados = new Set(); // pasados: ya pitaron en este recorrido
+let barriendo = false, pausa = false;
+/* Mapa del nivel: cada código leído tiene un lugar X sobre el anaquel (en anchos de pantalla).
+   Se calcula cuánto avanzó la cámara con los códigos ya conocidos y así cada lectura cae en su lugar,
+   aunque el producto se repita o la cámara falle algunos cuadros. */
+const MAPA = {};
+let M = [], off = null, vel = 0, tOff = 0, tPerd = 0, pasados = new Set(), vista1 = true;
+const vivoId = id => S.items.some(i => i.id === id && !i.borrado);
+function limpia() {
+  const k = `${S?.id},${S?.tramo},${S?.nivel}`; pasados.clear(); off = null; vel = 0; tPerd = 0; vista1 = true;
+  if (!S) { M = []; return; }
+  const viejas = (MAPA[k] || []).filter(m => m.id && vivoId(m.id)); M = MAPA[k] = [];
+  // Artículos capturados en otro modo: lugar aproximado, se corrige al verlos.
+  for (const i of delNivel().sort((a, b) => a.pos - b.pos)) {
+    const mias = viejas.filter(m => m.id === i.id), fin = M.length ? M[M.length - 1].X : -.35;
+    if (mias.length) { const d = Math.max(0, fin + .1 - mias[0].X); if (d) viejas.forEach(m => { if (m.X >= mias[0].X) m.X += d; }); M.push(...mias.sort((a, b) => a.X - b.X)); }
+    else M.push({ c: i.upc, X: fin + .35, hits: 9, id: i.id, aprox: true });
+  }
+}
 function vistos(r, esc, m) {
-  const t = Date.now(), D = [];
+  const t = Date.now(), W = lz.width, D = [];
+  $('cajas').replaceChildren(...r.map(({ boundingBox: q }) => { const i = document.createElement('i'); i.style.cssText = `left:${m.offsetLeft + q.x * esc}px;top:${m.offsetTop + q.y * esc}px;width:${q.width * esc}px;height:${q.height * esc}px`; return i; }));
   for (const b of r) {
-    const c = norma(b.rawValue), q = b.boundingBox;
-    if (/^\d+$/.test(c) && (b.format === 'upc_e' || valido(c))) D.push({ c, x0: q.x, x1: q.x + q.width, q });
+    const c = norma(b.rawValue), q = b.boundingBox, x = (q.x + q.width / 2) / W, w = Math.max(q.width / W, .05);
+    if (!/^\d+$/.test(c) || (b.format !== 'upc_e' && !valido(c))) continue;
+    if (!D.some(d => d.c === c && Math.abs(d.x - x) < .6 * w)) D.push({ c, x, w }); // producto y etiqueta cuentan una vez
   }
-  D.sort((a, b) => a.x0 + a.x1 - b.x0 - b.x1);
-  $('cajas').replaceChildren(...D.map(({ q }) => { const i = document.createElement('i'); i.style.cssText = `left:${m.offsetLeft + q.x * esc}px;top:${m.offsetTop + q.y * esc}px;width:${q.width * esc}px;height:${q.height * esc}px`; return i; }));
-  // Un frente es un código a un lado del otro; producto y etiqueta (uno sobre otro) cuentan una vez.
-  const F = [];
+  if (!D.length) return;
+  D.sort((a, b) => a.x - b.x);
+  const tol = d => Math.min(.22, .8 * d.w), fin = () => Math.max(...M.map(a => a.X));
+  const votos = (lo, hi, aprox) => { // desplazamiento que mejor acomoda lo que se ve
+    let mejor = null;
+    for (const d of D) for (const a of M) if (a.c === d.c && !a.aprox === !aprox) {
+      const o = a.X - d.x; if (o < lo || o > hi) continue;
+      const n = D.filter(e => M.some(z => z.c === e.c && !z.aprox === !aprox && Math.abs(z.X - e.x - o) < tol(e) * (aprox ? 2 : 1))).length;
+      const p = n - (off === null ? 0 : Math.abs(o - pred) * 1.5); if (!mejor || p > mejor.p) mejor = { o, n, p, c: d.c };
+    }
+    return mejor;
+  };
+  const dt = t - tOff, pred = off === null ? 0 : off + vel * Math.min(dt, 400);
+  let o;
+  if (!M.length) o = 0;
+  else if (off !== null && dt < 1500) { const v = votos(pred - .6, pred + .6); o = v ? v.o : pred; }
+  else {
+    const v = votos(-1e9, 1e9) , u = votos(-1e9, 1e9, true), g = v && (!u || v.n >= u.n) ? v : u;
+    const claro = g && (g.n > 1 || M.filter(a => a.c === g.c).length === 1), alFinal = !vista1 && off !== null && off + .5 >= fin() - .8 && D[0].x > .4;
+    if (alFinal && !(g && g.n > 1)) o = fin() + .6 - D[0].x;
+    else if (claro) o = g.o;
+    else { // todavía no se sabe en qué parte del anaquel está
+      tPerd ||= t; if (t - tPerd < 900) return;
+      o = g ? g.o : fin() + .6 - D[0].x;
+    }
+  }
+  tPerd = 0;
+  // Empareja uno a uno, del más cercano al más lejano.
+  const P = [];
+  for (const d of D) for (const a of M) if (a.c === d.c && !a.aprox && Math.abs(a.X - d.x - o) < tol(d)) P.push([Math.abs(a.X - d.x - o), d, a]);
+  P.sort((a, b) => a[0] - b[0]);
+  const usada = new Set(); for (const [, d, a] of P) if (!d.m && !usada.has(a)) { d.m = a; usada.add(a); }
+  const E = D.filter(d => d.m).map(d => d.m.X - d.x).sort((a, b) => a - b); if (E.length) o = E[E.length >> 1];
   for (const d of D) {
-    const u = F.find(f => f.c === d.c); if (!u) { F.push({ c: d.c, fin: d.x1, n: 1 }); continue; }
-    if (d.x0 >= u.fin - (d.x1 - d.x0) * .3) { u.n++; u.fin = d.x1; }
+    const X = d.x + o;
+    if (d.m) { d.m.X += (X - d.m.X) * .25; d.m.hits++; d.m.t = t; continue; }
+    const prox = M.filter(a => a.aprox && a.c === d.c && !usada.has(a)).sort((a, b) => Math.abs(a.X - X) - Math.abs(b.X - X))[0];
+    if (prox && Math.abs(prox.X - X) < 1.2) { const e = X - prox.X, x0 = prox.X; for (const a of M) if (a.aprox && a.X >= x0) a.X += e; prox.aprox = false; prox.t = t; usada.add(prox); continue; }
+    const n = { c: d.c, X, hits: 1, t }; M.push(n); usada.add(n);
   }
-  let leidos = 0, cambia = false;
-  F.forEach((f, k) => {
-    const a = vist.get(f.c), seg = a && t - a.t < 900; // dos lecturas iguales
-    const n = seg ? Math.min(f.n, a.n) : 0; vist.set(f.c, { t, n: f.n }); if (!seg) return;
-    if (!pasados.has(f.c)) { pasados.add(f.c); leidos++; }
-    const L = delNivel(), ya = L.find(i => i.upc === f.c);
-    if (ya) { if (ya.auto && n > ya.frentes) { ya.frentes = n; toca(ya); cambia = true; } return; }
-    // Se acomoda junto al vecino conocido que se ve en el mismo cuadro.
-    const izq = F.slice(0, k).reverse().map(g => L.find(i => i.upc === g.c)).find(Boolean), der = F.slice(k + 1).map(g => L.find(i => i.upc === g.c)).find(Boolean);
-    const pos = izq ? izq.pos + 1 : der ? der.pos : L.length + 1;
-    L.forEach(i => { if (i.pos >= pos) { i.pos++; toca(i); } });
-    S.items.push({ id: uid(), ts: t, tramo: S.tramo, nivel: S.nivel, pos, upc: f.c, frentes: n, auto: true, desc: '', rev: 0, sync: false });
-    ultimo = { c: f.c, t }; cambia = true;
+  if (off !== null && dt > 0 && dt < 400) vel = vel * .6 + (o - off) / dt * .4; else vel = 0;
+  off = o; tOff = t; vista1 = false;
+  for (let i = M.length - 1; i >= 0; i--) if (M[i].hits < 2 && t - M[i].t > 1200) M.splice(i, 1); // lectura suelta: se descarta
+  M.sort((a, b) => a.X - b.X);
+  acomoda(t);
+}
+/* Del mapa a la lista: cada código visto en su lugar del anaquel es un frente, con su renglón y su secuencia. */
+function acomoda(t) {
+  const G = M.filter(a => a.hits > 1), ids = new Set(); let leidos = 0, cambia = false;
+  G.forEach((a, k) => {
+    let i = a.id && porId(a.id);
+    if (!i) { i = nuevo(a.c, k + 1, t); a.id = i.id; S.items.push(i); cambia = true; }
+    ids.add(i.id);
+    if (i.pos !== k + 1) { i.pos = k + 1; toca(i); cambia = true; }
+    if (a.t === t && !pasados.has(i.id)) { pasados.add(i.id); leidos++; ultimo = { c: i.upc, t }; }
   });
+  for (const i of delNivel()) if (!ids.has(i.id)) { i.borrado = true; toca(i); cambia = true; }
   if (leidos) { bip(leidos); navigator.vibrate?.(50); }
   if (cambia) cambio();
 }
 function barre(on) {
-  barriendo = pausa = on; vist.clear(); pasados.clear(); cierraAviso(); $('cam').classList.toggle('barrido', on);
+  barriendo = pausa = on; limpia(); cierraAviso(); $('cam').classList.toggle('barrido', on);
   $('barTop').hidden = $('barPie').hidden = !on; $('cajas').replaceChildren(); document.body.style.overflow = on ? 'hidden' : '';
   pintaLista(); msgCam(); revisaCam();
 }
 $('bBFin').onclick = () => barre(false);
 // En pausa no lee: evita que artículos del nivel anterior entren al nuevo.
 $('bBSig').onclick = () => {
-  vist.clear(); pasados.clear(); $('cajas').replaceChildren();
-  if (pausa) { pausa = false; pita(900, .03); msgCam(); } else { pausa = true; ir(S.tramo, S.nivel + 1, true); }
+  limpia(); $('cajas').replaceChildren();
+  if (pausa) { pausa = false; pita(900, .03); msgCam(); } else { pausa = true; ir(S.tramo, S.nivel + 1, true); limpia(); }
 };
 
 /* ================= Registro de artículos ================= */
 let dup = null, tM;
 function marca(cl) { $('marco').className = cl; clearTimeout(tM); tM = setTimeout(() => { $('marco').className = ''; msgCam(); }, 450); }
-function registra(c, forzar) {
-  const ya = delNivel().find(i => i.upc === c);
-  if (ya && !forzar) {
-    dup = ya.id; $('avTxt').textContent = `${c} ya está en este nivel (secuencia ${ya.pos}, ${ya.frentes} fte.).`;
-    $('aviso').hidden = false; bip(); pita(420, .25, .6, .2, 'square'); marca('dup'); navigator.vibrate?.([60, 60, 60]); return;
-  }
-  cierraAviso();
-  S.items.push({ id: uid(), ts: Date.now(), tramo: S.tramo, nivel: S.nivel, pos: delNivel().length + 1, upc: c, frentes: 1, desc: '', rev: 0, sync: false });
-  bip(); marca('bien'); navigator.vibrate?.(60); cambio();
+/* Frente por frente: cada escaneo es un renglón con su propia secuencia y FRENTES = 1. */
+const nuevo = (upc, pos, ts = Date.now()) => ({ id: uid(), ts, tramo: S.tramo, nivel: S.nivel, pos, upc, frentes: 1, desc: S.items.find(i => i.upc === upc && i.desc)?.desc || '', rev: 0, sync: false });
+function registra(c) {
+  const N = delNivel().sort((a, b) => a.pos - b.pos), pos = N.length + 1, n = nuevo(c, pos), antes = N.filter(i => i.upc === c);
+  cierraAviso(); S.items.push(n); bip();
+  if (antes.length && N[N.length - 1].upc !== c) { // se repite, pero separado por otro producto
+    dup = n.id; $('avTxt').textContent = `${c} ya estaba en este nivel (secuencia ${antes.map(i => i.pos).join(', ')}). Se agregó como secuencia ${pos}.`;
+    $('aviso').hidden = false; pita(420, .25, .6, .2, 'square'); marca('dup'); navigator.vibrate?.([60, 60, 60]);
+  } else { marca('bien'); navigator.vibrate?.(60); }
+  cambio();
 }
 function cierraAviso() { dup = null; $('aviso').hidden = true; }
-function frentes(i, n) { i.auto = false; n = Math.max(1, Math.min(99, n)); if (i.frentes === n) return; i.frentes = n; toca(i); cambio(); }
+/* Frentes pegados del mismo producto alrededor de un artículo. */
+function pegados(i) {
+  const N = delNivel(i.tramo, i.nivel).sort((a, b) => a.pos - b.pos); let a = N.indexOf(i), b = a;
+  while (N[a - 1]?.upc === i.upc) a--; while (N[b + 1]?.upc === i.upc) b++; return N.slice(a, b + 1);
+}
+/* Agrega otro frente pegado: un renglón más, en la secuencia que sigue. */
+function otro(i) {
+  delNivel(i.tramo, i.nivel).forEach(x => { if (x.pos > i.pos) { x.pos++; toca(x); } });
+  S.items.push({ ...nuevo(i.upc, i.pos + 1), tramo: i.tramo, nivel: i.nivel });
+}
+/* Por voz: “3 frentes” deja tres renglones seguidos del último producto. */
+function frentes(i, n) {
+  n = Math.max(1, Math.min(50, n)); let P = pegados(i);
+  while (P.length < n) { otro(P[P.length - 1]); P = pegados(i); }
+  P.slice(n).reverse().forEach(x => borra(x)); cambio();
+}
 function borra(i) {
   i.borrado = true; toca(i);
   delNivel(i.tramo, i.nivel).sort((a, b) => a.pos - b.pos).forEach((x, k) => { if (x.pos !== k + 1) { x.pos = k + 1; toca(x); } });
@@ -427,23 +513,23 @@ function borra(i) {
 }
 function cambio() { guarda(); pintaLista(); pintaNube(); agenda(); }
 const ultimoItem = () => delNivel().sort((a, b) => b.pos - a.pos)[0];
-$('avF').onclick = () => { const i = S.items.find(x => x.id === dup); cierraAviso(); if (i) frentes(i, i.frentes + 1); };
-$('avO').onclick = () => { const i = S.items.find(x => x.id === dup); if (i) registra(i.upc, true); };
+const porId = id => S.items.find(x => x.id === id && !x.borrado);
+$('avO').onclick = () => { const n = porId(dup); cierraAviso(); if (n) borra(n); };
 
 function pintaLista() {
   if (!S) return;
   $('nT').textContent = S.tramo; $('nN').textContent = S.nivel;
   const L = delNivel().sort((a, b) => b.pos - a.pos);
-  $('hLista').textContent = `Tramo ${S.tramo}, nivel ${S.nivel}: ${L.length} artículo${L.length === 1 ? '' : 's'}`;
+  $('hLista').textContent = `Tramo ${S.tramo}, nivel ${S.nivel}: ${L.length} frente${L.length === 1 ? '' : 's'}`;
   $('lista').replaceChildren(...L.map(i => {
-    const li = document.createElement('li');
-    li.innerHTML = '<div class="d"><b></b><span></span></div><button data-a="-1" aria-label="Quitar un frente">−</button><div class="f"><b></b>ftes.</div><button data-a="1" aria-label="Agregar un frente">+</button><button class="quita" data-a="x" aria-label="Borrar artículo">Borrar</button>';
+    const li = document.createElement('li'), P = pegados(i);
+    li.innerHTML = '<div class="d"><b></b><span></span></div><button data-a="1">+ Otro frente</button><button class="quita" data-a="x" aria-label="Borrar artículo">Borrar</button>';
     li.querySelector('.d b').textContent = i.upc;
-    li.querySelector('.d span').textContent = `Tramo ${i.tramo} · Nivel ${i.nivel} · Secuencia ${i.pos}` + (i.desc ? ' · ' + i.desc : ''); li.querySelector('.f b').textContent = i.frentes;
-    li.onclick = e => { const a = e.target.dataset.a; if (a === 'x') borra(i); else if (a) frentes(i, i.frentes + +a); };
+    li.querySelector('.d span').textContent = `Tramo ${i.tramo} · Nivel ${i.nivel} · Secuencia ${i.pos}` + (P.length > 1 ? ` · Frente ${P.indexOf(i) + 1} de ${P.length}` : '') + (i.desc ? ' · ' + i.desc : '');
+    li.onclick = e => { const a = e.target.dataset.a; if (a === 'x') borra(i); else if (a) { otro(i); bip(); cambio(); } };
     return li;
   }));
-  if (barriendo) { const u = document.createElement('small'); u.textContent = `${L.length} artículos, ${L.reduce((a, i) => a + i.frentes, 0)} frentes`; $('barTop').replaceChildren(`Tramo ${S.tramo} · Nivel ${S.nivel}`, u); }
+  if (barriendo) { const u = document.createElement('small'); u.textContent = `${L.length} frentes leídos`; $('barTop').replaceChildren(`Tramo ${S.tramo} · Nivel ${S.nivel}`, u); }
   const m = new Map([[S.tramo + ',' + S.nivel, 0]]);
   for (const i of vivos()) { const k = i.tramo + ',' + i.nivel; m.set(k, (m.get(k) || 0) + 1); }
   $('niveles').replaceChildren(...[...m].map(([k, n]) => [...k.split(',').map(Number), n]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([t, n, c]) => {
@@ -572,7 +658,7 @@ function ejecuta(o) {
   else if (o.a === 'escanea') { if (S.modo === 'boton') armado = true; if (S.modo === 'video') barre(true); }
   else {
     const i = ultimoItem(); if (!i) return di('No hay artículos en este nivel');
-    if (o.a === 'borra') { borra(i); di('Borrado'); } else { frentes(i, o.f); di(`${i.frentes} frentes`); }
+    if (o.a === 'borra') { borra(i); di('Borrado'); } else { frentes(i, o.f); di(`${pegados(i).length} frentes`); }
   }
 }
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec;
@@ -683,7 +769,7 @@ function entra() {
 }
 $('bFin').onclick = async () => {
   if (pend()) { await sube(); if (pend()) { alert(`Faltan ${pend()} registros por subir. Espera a que diga “Todo guardado” para terminar.` + (errSync ? `\n\n${errSync}` : '')); return; } }
-  const a = vivos(); if (!confirm(`Se guardaron ${a.length} artículos y ${fotos.length} fotos. ¿Terminar este levantamiento?`)) return;
+  const a = vivos(); if (!confirm(`Se guardaron ${a.length} frentes y ${fotos.length} fotos. ¿Terminar este levantamiento?`)) return;
   cfg.modo = S.modo; pon('ag_cfg', cfg); localStorage.removeItem('ag_lev'); await dbDo('readwrite', s => s.clear()).catch(() => { });
   flujo?.getTracks().forEach(t => t.stop()); flujo = null;
   // Se regresa al inicio sin recargar: dentro de Apps Script recargar deja la pantalla en blanco.
